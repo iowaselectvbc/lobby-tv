@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Montserrat:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
-/* Iowa Select Lobby TV — build 2026-12-16a (bigger slide card: leaderboard video + rotating photos)
+/* Iowa Select Lobby TV — build 2026-12-16b (standings between photos; photo turning)
    Designed on a fixed 1920x1080 stage, scaled to fit whatever screen it's on.
    Colours live in the theme blocks below; ?theme=dark|cream|red|night   ?layout=3|grid switches for previews. */
 :root{
@@ -603,6 +603,7 @@ setInterval(function () {
    photo (loaded privately from the feed's ?img= and skipped until it has loaded). */
 var VIDEO_SRC = 'leaderboard-tv.mp4';       // the short leaderboard recap (no sound)
 var imgData = {};                            // photo id -> data URL, 'loading' or 'error'
+var BOARD_EVERY = 5;                         // 2026-12-16b: live standings return after every 5 photos
 
 function buildSlides() {
   var out = [];
@@ -620,14 +621,16 @@ function buildSlides() {
     out.push({ key: h, kind: 'text', html: h });
   });
   function board(title, list, isPlayer) {
-    var rows = list.slice(0, 6).map(function (r) {
+    var rows = list.slice(0, 8).map(function (r) {   // 2026-12-16b: top 8
       return '<div class="r"><span class="n">' + r.rank + '</span><span class="nm">' + esc(r.name) +
         (isPlayer && r.team ? '<small>' + esc(r.team) + '</small>' : '') + '</span><span class="p">' + r.pts + '</span></div>';
     }).join('');
     return '<div class="kick">Leaderboard Challenge</div><div class="big">' + title + '</div><div class="board">' + rows + '</div>';
   }
-  if ((lb.teams || []).length) { var t = board('Top teams', lb.teams, false); out.push({ key: t, kind: 'text', html: t }); }
-  if ((lb.players || []).length) { var p = board('Top players', lb.players, true); out.push({ key: p, kind: 'text', html: p }); }
+  var boards = [];   // 2026-12-16b: the live standings also come back between photos (see below)
+  if ((lb.teams || []).length) { var t = board('Top teams', lb.teams, false); boards.push({ key: t, kind: 'text', html: t }); }
+  if ((lb.players || []).length) { var p = board('Top players', lb.players, true); boards.push({ key: p, kind: 'text', html: p }); }
+  boards.forEach(function (b) { out.push(b); });
 
   ((feed && feed.slides) || []).forEach(function (s) {
     if (s.imageId) {                                         // challenge photo or posted graphic
@@ -648,6 +651,16 @@ function buildSlides() {
     }
   });
 
+  // 2026-12-16b: after every BOARD_EVERY photos, show the standings again (teams, then players, alternating)
+  if (boards.length) {
+    var mixed = [], seen = 0, bi = 0;
+    out.forEach(function (x) {
+      mixed.push(x);
+      if (x.kind === 'photo' && ++seen % BOARD_EVERY === 0) mixed.push(boards[bi++ % boards.length]);
+    });
+    out = mixed;
+  }
+
   if (!out.length) {
     var h4 = '<div class="kick">Follow along</div><div class="big">@iowaselectvbc</div>' +
              '<div class="txt">Team photos, highlights and weekly challenges on Instagram, Facebook and TikTok.</div>';
@@ -662,9 +675,32 @@ function loadImg(id) {
   imgData[id] = 'loading';
   fetch(FEED_URL + (FEED_URL.indexOf('?') === -1 ? '?' : '&') + 'img=' + encodeURIComponent(id), { cache: 'no-store' })
     .then(function (r) { return r.json(); })
-    .then(function (j) { imgData[id] = j && j.data ? j.data : 'error'; paintImg(id); })
+    .then(function (j) {
+      if (!j || !j.data) { imgData[id] = 'error'; return; }
+      if (!j.rot && !j.flip) { imgData[id] = j.data; paintImg(id); return; }
+      uprightImg(j.data, j.rot || 0, !!j.flip, function (d) { imgData[id] = d; paintImg(id); });   // 2026-12-16b
+    })
     .catch(function () { imgData[id] = 'error'; });
 }
+/** 2026-12-16b: turns a photo the right way up (rot = clockwise degrees, flip = mirror) and returns a new JPEG. */
+function uprightImg(src, rot, flip, done) {
+  var im = new Image();
+  im.onload = function () {
+    var side = rot === 90 || rot === 270;
+    var c = document.createElement('canvas');
+    c.width = side ? im.height : im.width;
+    c.height = side ? im.width : im.height;
+    var g = c.getContext('2d');
+    g.translate(c.width / 2, c.height / 2);
+    g.rotate(rot * Math.PI / 180);
+    if (flip) g.scale(-1, 1);
+    g.drawImage(im, -im.width / 2, -im.height / 2);
+    try { done(c.toDataURL('image/jpeg', 0.88)); } catch (e) { done(src); }
+  };
+  im.onerror = function () { done(src); };
+  im.src = src;
+}
+
 function paintImg(id) {
   var d = imgData[id];
   if (!d || d === 'loading' || d === 'error') return;
