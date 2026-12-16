@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Montserrat:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
-/* Iowa Select Lobby TV — build 2026-11-18b
+/* Iowa Select Lobby TV — build 2026-12-16a (bigger slide card: leaderboard video + rotating photos)
    Designed on a fixed 1920x1080 stage, scaled to fit whatever screen it's on.
    Colours live in the theme blocks below; ?theme=dark|cream|red|night   ?layout=3|grid switches for previews. */
 :root{
@@ -149,6 +149,22 @@ body.theme-red .cell.now .kd.practice{background:var(--ink);color:#fff}
 .board .nm small{display:block;font-size:15px;color:var(--slide-sub);opacity:.75;font-weight:600}
 .board .p{color:var(--slide-sub)}
 .dots{position:absolute;right:20px;bottom:14px;display:flex;gap:8px;z-index:2}
+/* 2026-12-16a: video, photos and bigger text in the larger slide card */
+.slide .sl{padding:26px 34px}
+.slide .big{font-size:54px}
+.slide .txt{font-size:26px}
+.board .r{font-size:24px;padding:6px 0}
+.board .n{font-size:28px}
+.slide .sl.media{padding:0;background:#000}
+.slide .vid{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.slide .blur{position:absolute;inset:-30px;background:center/cover no-repeat;filter:blur(24px) brightness(.55)}
+.slide .pic{position:absolute;inset:0;background:center/contain no-repeat}
+.slide .pic.cover{background-size:cover}
+.slide .cap b{color:var(--slide-kick);font-weight:800}
+.slide .sl.media .cap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:22px;padding:12px 22px}
+.slide .badge{position:absolute;left:16px;top:14px;background:var(--red);color:#fff;font-size:15px;font-weight:800;letter-spacing:.1em;
+  text-transform:uppercase;border-radius:6px;padding:4px 10px;z-index:1}
+.dots{display:none}
 .dots i{width:10px;height:10px;border-radius:50%;background:var(--slide-line)}
 .dots i.on{background:var(--slide-kick)}
 
@@ -194,8 +210,15 @@ body.lay-1 .cards{grid-template-columns:1fr;grid-template-rows:1.2fr 1fr 230px}
 body.lay-1 .ann li{font-size:25px;padding:6px 0 6px 30px}
 body.lay-2 .cards{grid-template-columns:1fr 1fr;grid-template-rows:1fr 300px}
 body.lay-2 #slides{grid-column:1/3}
-body.lay-3 .cards{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
-body.lay-3 #annCard{grid-row:1/3}
+/* 2026-12-16a: the slide card is a true 16:9 screen (760x428) so the video and photos fill it */
+body.lay-3 .cards{grid-template-columns:1fr 764px;grid-template-rows:1fr 432px}
+body.lay-3 #annCard{grid-row:1/3;grid-column:1}
+body.lay-3 #wkCard{grid-row:1;grid-column:2}
+body.lay-3 #slides{grid-row:2;grid-column:2}
+body.lay-3 .cards.noweekend{grid-template-columns:1fr 764px}
+body.lay-3 .cards.noweekend #slides{grid-row:1/3;align-self:center;height:432px}
+body.lay-3 .ann li{font-size:25px;padding:7px 0 7px 28px}
+body.lay-3 .ann li:before{top:18px}
 body.side .ann li{font-size:28px}
 body.side .wk .en{font-size:25px} body.side .wk .et{font-size:21px}
 body.lay-1 .card .ttl .head,body.lay-2 .card .ttl .head,body.lay-3 .card .ttl .head{font-size:42px}
@@ -574,15 +597,26 @@ setInterval(function () {
   if (wkPages.length > 1) { wkPage = (wkPage + 1) % wkPages.length; showWkPage(); }
 }, 10000);
 
-/* ═══════════════ rotating slides ═══════════════ */
+/* ═══════════════ rotating slides ═══════════════
+   2026-12-16a: slides are objects. Kinds: text, video (plays once through, then moves on),
+   photo (loaded privately from the feed's ?img= and skipped until it has loaded). */
+var VIDEO_SRC = 'leaderboard-tv.mp4';       // the short leaderboard recap (no sound)
+var imgData = {};                            // photo id -> data URL, 'loading' or 'error'
+
 function buildSlides() {
   var out = [];
+  var st = (feed && feed.settings) || {};
+  if (st.showVideo !== false && !Q.get('novideo')) {
+    out.push({ key: 'video:' + VIDEO_SRC, kind: 'video',
+      html: '<video class="vid" muted playsinline preload="auto" src="' + VIDEO_SRC + '"></video>' });
+  }
   var lb = (feed && feed.leaderboard) || {};
   (lb.challenges || []).forEach(function (c) {
-    out.push('<div class="kick">This week’s ' + esc(c.type.toLowerCase()) + ' challenge</div>' +
+    var h = '<div class="kick">This week’s ' + esc(c.type.toLowerCase()) + ' challenge</div>' +
       '<div class="big">' + esc(c.title) + '</div>' +
       (c.details ? '<div class="txt">' + esc(c.details) + '</div>' : '') +
-      (c.pts ? '<div><span class="pts">' + esc(c.pts) + ' points</span></div>' : ''));
+      (c.pts ? '<div><span class="pts">' + esc(c.pts) + ' points</span></div>' : '');
+    out.push({ key: h, kind: 'text', html: h });
   });
   function board(title, list, isPlayer) {
     var rows = list.slice(0, 6).map(function (r) {
@@ -591,48 +625,110 @@ function buildSlides() {
     }).join('');
     return '<div class="kick">Leaderboard Challenge</div><div class="big">' + title + '</div><div class="board">' + rows + '</div>';
   }
-  if ((lb.teams || []).length) out.push(board('Top teams', lb.teams, false));
-  if ((lb.players || []).length) out.push(board('Top players', lb.players, true));
+  if ((lb.teams || []).length) { var t = board('Top teams', lb.teams, false); out.push({ key: t, kind: 'text', html: t }); }
+  if ((lb.players || []).length) { var p = board('Top players', lb.players, true); out.push({ key: p, kind: 'text', html: p }); }
 
   ((feed && feed.slides) || []).forEach(function (s) {
-    if (s.image) {
-      out.push('<div class="img' + (s.type === 'Media' ? ' cover' : '') + '" style="background-image:url(&quot;' + esc(s.image) + '&quot;)"></div>' +
-        (s.title || s.text ? '<div class="cap">' + esc([s.title, s.text].filter(Boolean).join(' — ')) + '</div>' : ''));
+    if (s.imageId) {                                         // challenge photo or posted graphic
+      var cap = s.title || s.text ? '<div class="cap">' + (s.title ? '<b>' + esc(s.title) + '</b>' : '') +
+        (s.title && s.text ? ' · ' : '') + esc(s.text || '') + '</div>' : '';
+      out.push({ key: 'img:' + s.imageId, kind: 'photo', imgId: s.imageId,
+        html: '<div class="blur"></div><div class="pic' + (s.fit === 'cover' ? ' cover' : '') + '"></div>' +
+          (s.type === 'Challenge' ? '<div class="badge">Leaderboard Challenge</div>' : '') + cap });
+    } else if (s.image) {
+      var h2 = '<div class="img' + (s.type === 'Media' ? ' cover' : '') + '" style="background-image:url(&quot;' + esc(s.image) + '&quot;)"></div>' +
+        (s.title || s.text ? '<div class="cap">' + esc([s.title, s.text].filter(Boolean).join(' — ')) + '</div>' : '');
+      out.push({ key: h2, kind: 'text', html: h2 });
     } else if (s.title || s.text) {
-      out.push('<div class="kick">' + esc(s.type === 'Sponsor' ? 'Thank you to our sponsor' : 'Iowa Select') + '</div>' +
+      var h3 = '<div class="kick">' + esc(s.type === 'Sponsor' ? 'Thank you to our sponsor' : 'Iowa Select') + '</div>' +
         (s.title ? '<div class="big">' + esc(s.title) + '</div>' : '') +
-        (s.text ? '<div class="txt">' + esc(s.text) + '</div>' : ''));
+        (s.text ? '<div class="txt">' + esc(s.text) + '</div>' : '');
+      out.push({ key: h3, kind: 'text', html: h3 });
     }
   });
 
   if (!out.length) {
-    out.push('<div class="kick">Follow along</div><div class="big">@iowaselectvbc</div>' +
-             '<div class="txt">Team photos, highlights and weekly challenges on Instagram, Facebook and TikTok.</div>');
+    var h4 = '<div class="kick">Follow along</div><div class="big">@iowaselectvbc</div>' +
+             '<div class="txt">Team photos, highlights and weekly challenges on Instagram, Facebook and TikTok.</div>';
+    out.push({ key: h4, kind: 'text', html: h4 });
   }
   return out;
 }
 
+/** Fetches one photo from the feed (kept private in Drive) and paints it once it arrives. */
+function loadImg(id) {
+  if (imgData[id]) return;
+  imgData[id] = 'loading';
+  fetch(FEED_URL + (FEED_URL.indexOf('?') === -1 ? '?' : '&') + 'img=' + encodeURIComponent(id), { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (j) { imgData[id] = j && j.data ? j.data : 'error'; paintImg(id); })
+    .catch(function () { imgData[id] = 'error'; });
+}
+function paintImg(id) {
+  var d = imgData[id];
+  if (!d || d === 'loading' || d === 'error') return;
+  var els = el('slides').querySelectorAll('.sl[data-img="' + id + '"]');
+  for (var i = 0; i < els.length; i++) {
+    var u = 'url("' + d + '")';
+    els[i].querySelector('.pic').style.backgroundImage = u;
+    els[i].querySelector('.blur').style.backgroundImage = u;
+    els[i].classList.remove('wait');
+  }
+}
+
 function renderSlides() {
   var slides = buildSlides();
-  var key = slides.join('');
+  var key = slides.map(function (x) { return x.key; }).join('|');
   if (key === lastSlideKey) return;          // nothing changed: keep rotating where we are
   lastSlideKey = key;
   var box = el('slides');
-  box.innerHTML = slides.map(function (h, i) { return '<div class="sl' + (i === 0 ? ' on' : '') + '">' + h + '</div>'; }).join('') +
-    (slides.length > 1 ? '<div class="dots">' + slides.map(function (_, i) { return '<i' + (i === 0 ? ' class="on"' : '') + '></i>'; }).join('') + '</div>' : '');
+  box.innerHTML = slides.map(function (x, i) {
+    return '<div class="sl' + (x.kind !== 'text' ? ' media' : '') + (x.kind === 'photo' ? ' wait' : '') + (i === 0 ? ' on' : '') + '"' +
+      (x.imgId ? ' data-img="' + esc(x.imgId) + '"' : '') + (x.kind === 'video' ? ' data-video="1"' : '') + '>' + x.html + '</div>';
+  }).join('');
+  slides.forEach(function (x) { if (x.imgId) { loadImg(x.imgId); paintImg(x.imgId); } });
   slideIdx = 0;
-  clearInterval(slideTimer);
-  if (slides.length > 1) {
-    var secs = (feed && feed.settings && feed.settings.slideSeconds) || 12;
-    slideTimer = setInterval(nextSlide, secs * 1000);
+  showSlide(0);
+}
+
+/** Shows slide i. A video plays to its end (60 s at most); everything else stays slideSeconds. */
+function showSlide(i) {
+  clearTimeout(slideTimer);
+  var all = el('slides').querySelectorAll('.sl');
+  if (!all.length) return;
+  for (var k = 0; k < all.length; k++) {
+    var on = k === i;
+    all[k].classList.toggle('on', on);
+    var v = all[k].querySelector('video');
+    if (v && !on) { try { v.pause(); } catch (e) {} v.onended = null; }
+  }
+  slideIdx = i;
+  if (all.length < 2) {                     // only one slide: a lone video just loops
+    var lone = all[0].querySelector('video');
+    if (lone) { lone.loop = true; lone.play().catch(function () {}); }
+    return;
+  }
+  var secs = (feed && feed.settings && feed.settings.slideSeconds) || 12;
+  var vid = all[i].querySelector('video');
+  if (vid) {
+    vid.loop = false;
+    try { vid.currentTime = 0; } catch (e) {}
+    vid.onended = nextSlide;
+    vid.play().catch(function () { clearTimeout(slideTimer); slideTimer = setTimeout(nextSlide, 1000); });   // can't play: move on
+    slideTimer = setTimeout(nextSlide, 60000);                                    // safety net
+  } else {
+    slideTimer = setTimeout(nextSlide, secs * 1000);
   }
 }
 function nextSlide() {
-  var all = el('slides').querySelectorAll('.sl'), dots = el('slides').querySelectorAll('.dots i');
+  var all = el('slides').querySelectorAll('.sl');
   if (all.length < 2) return;
-  all[slideIdx].classList.remove('on'); if (dots[slideIdx]) dots[slideIdx].classList.remove('on');
-  slideIdx = (slideIdx + 1) % all.length;
-  all[slideIdx].classList.add('on'); if (dots[slideIdx]) dots[slideIdx].classList.add('on');
+  var j = slideIdx;
+  for (var tries = 0; tries < all.length; tries++) {   // skip photos that haven't loaded (or failed)
+    j = (j + 1) % all.length;
+    if (!all[j].classList.contains('wait')) break;
+  }
+  showSlide(j);
 }
 
 /* ═══════════════ settings: Wi-Fi, socials, pause ═══════════════ */
